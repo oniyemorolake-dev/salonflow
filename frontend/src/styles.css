@@ -992,3 +992,34 @@ tr.editing td {
 .topbar {
   padding-top: max(12px, env(safe-area-inset-top));
 }
+.pay-split {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.card.highlight {
+  border-color: #b894e8;
+  background: linear-gradient(135deg, #fff, #f6f0ff);
+}
+.code-layout {
+  display: flex;
+  gap: 32px;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.qr-box {
+  background: #fff;
+  border: 1px solid #e3d9f2;
+  border-radius: 14px;
+  padding: 12px;
+  color: #2d1b4e;
+}
+.qr-box img {
+  display: block;
+}
+.code-card:fullscreen .qr-box img {
+  width: min(35vh, 360px);
+  height: min(35vh, 360px);
+}

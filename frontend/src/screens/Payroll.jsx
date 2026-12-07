@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from '../toast';
 import { downloadCSV, printPayslip } from '../download';
-import { api, fmtDate, hoursBetween, money } from '../api';
+import { api, fmtDate, hoursBetween, hoursSince, money, startOfMonth, startOfWeek } from '../api';
 
 export default function Payroll({ user }) {
   const [periods, setPeriods] = useState([]);
@@ -126,6 +126,8 @@ export default function Payroll({ user }) {
       0
     );
     const rate = Number(user.hourly_rate) || 0;
+    const wk = hoursSince(myShifts, startOfWeek());
+    const mo = hoursSince(myShifts, startOfMonth());
     return (
       <div>
         <h1>Payroll</h1>
@@ -133,6 +135,19 @@ export default function Payroll({ user }) {
           Payroll is managed by the owner. Here is your own record so far.
         </p>
         {error && <p className="error">{error}</p>}
+        <div className="row">
+          <div className="card highlight">
+            <div className="muted">Estimated pay this week</div>
+            <div className="big">{money(wk * rate)}</div>
+            <div className="muted small">{wk.toFixed(2)} h × {money(rate)}/hr</div>
+          </div>
+          <div className="card highlight">
+            <div className="muted">Estimated pay this month</div>
+            <div className="big">{money(mo * rate)}</div>
+            <div className="muted small">{mo.toFixed(2)} h × {money(rate)}/hr</div>
+          </div>
+        </div>
+        <p className="muted small">Estimates are gross pay before tax and deductions. Final pay is approved by the owner.</p>
         <div className="row">
           <div className="card">
             <div className="muted">Your hourly rate</div>

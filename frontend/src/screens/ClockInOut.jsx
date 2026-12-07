@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from '../toast';
 import { api, fmtDateTime, hoursBetween } from '../api';
 
@@ -11,6 +11,9 @@ export default function ClockInOut({ user }) {
   const [taskClient, setTaskClient] = useState('');
   const [needCode, setNeedCode] = useState(true);
   const [code, setCode] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  // Code from a scanned QR (?code=123456): clock in/out automatically.
+  const scanned = useRef(new URLSearchParams(window.location.search).get('code'));
 
   function load() {
     // The owner's GET /api/shifts returns everyone's shifts; this screen is
@@ -19,6 +22,7 @@ export default function ClockInOut({ user }) {
       .then(([s, c]) => {
         setShifts(s.filter((x) => x.user_id === user.id));
         setClients(c);
+        setLoaded(true);
       })
       .catch((e) => setError(e.message));
   }
@@ -32,11 +36,22 @@ export default function ClockInOut({ user }) {
 
   const openShift = shifts.find((s) => !s.clock_out);
 
-  async function clockIn() {
+  useEffect(() => {
+    const qrCode = scanned.current;
+    if (!loaded || !qrCode || !/^\d{6}$/.test(qrCode)) return;
+    scanned.current = null;
+    window.history.replaceState(null, '', window.location.pathname); // don't reuse it on refresh
+    setCode(qrCode);
+    if (openShift) clockOut(qrCode);
+    else clockIn(qrCode);
+  }, [loaded]);
+
+  async function clockIn(given) {
+    const useCode = typeof given === 'string' ? given : code;
     setError('');
     setBusy(true);
     try {
-      await api('/api/shifts/clock-in', { method: 'POST', body: needCode ? { code } : {} });
+      await api('/api/shifts/clock-in', { method: 'POST', body: { code: useCode } });
       setCode('');
       toast('Clocked in — your shift has started.');
       await load();
@@ -47,13 +62,14 @@ export default function ClockInOut({ user }) {
     }
   }
 
-  async function clockOut() {
+  async function clockOut(given) {
+    const useCode = typeof given === 'string' ? given : code;
     setError('');
     setBusy(true);
     try {
       await api(`/api/shifts/${openShift.id}/clock-out`, {
         method: 'POST',
-        body: needCode ? { code } : {},
+        body: { code: useCode },
       });
       setCode('');
       toast('Clocked out — your shift has been saved.');

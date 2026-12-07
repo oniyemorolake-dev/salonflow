@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from '../toast';
 import Avatar from '../components/Avatar.jsx';
-import { api, fmtDate, fmtDateTime, fmtTime, hoursBetween, localDate, money } from '../api';
+import { api, fmtDate, fmtDateTime, fmtTime, hoursBetween, hoursSince, localDate, money, startOfMonth, startOfWeek } from '../api';
 
 const DAYS = 14; // Hours Worked / Estimated Pay cover the last two weeks.
 
@@ -22,8 +22,10 @@ export default function Dashboard({ user, go }) {
 
   async function load() {
     try {
-      const since = new Date();
-      since.setDate(since.getDate() - (DAYS - 1));
+      const since = startOfMonth();
+      const twoWeeks = new Date();
+      twoWeeks.setDate(twoWeeks.getDate() - (DAYS - 1));
+      if (twoWeeks < since) since.setTime(twoWeeks.getTime());
       const [s, r] = await Promise.all([
         api(`/api/shifts?from=${localDate(since)}${isOwner ? `&user=${user.id}` : ''}`),
         api('/api/reminders'),
@@ -50,8 +52,9 @@ export default function Dashboard({ user, go }) {
   const todaysTasks = shifts
     .filter((s) => localDate(new Date(s.clock_in)) === today)
     .flatMap((s) => s.tasks || []);
-  const hours = shifts.reduce((sum, s) => sum + (hoursBetween(s.clock_in, s.clock_out) || 0), 0);
   const rate = Number(user.hourly_rate) || 0;
+  const weekHours = hoursSince(shifts, startOfWeek());
+  const monthHours = hoursSince(shifts, startOfMonth());
 
   async function toggleClock() {
     // With the clock-in code switched on, the code is entered on the Clock In / Out screen.
@@ -113,17 +116,28 @@ export default function Dashboard({ user, go }) {
           )}
         </div>
         <div className="card">
-          <div className="muted">Hours Worked (last {DAYS} days)</div>
-          <div className="big">{hours.toFixed(2)}</div>
+          <div className="muted">Hours Worked</div>
+          <div className="big">{weekHours.toFixed(2)}</div>
           <p className="muted small">
+            This week · {monthHours.toFixed(2)} h this month
+            <br />
             {openShift ? `Clocked in since ${fmtTime(openShift.clock_in)}` : 'Clocked out'}
           </p>
         </div>
         <div className="card">
-          <div className="muted">Estimated Pay (last {DAYS} days)</div>
-          <div className="big">{money(hours * rate)}</div>
+          <div className="muted">Estimated Pay</div>
+          <div className="pay-split">
+            <div>
+              <div className="big">{money(weekHours * rate)}</div>
+              <div className="muted small">This week</div>
+            </div>
+            <div>
+              <div className="big">{money(monthHours * rate)}</div>
+              <div className="muted small">This month</div>
+            </div>
+          </div>
           <p className="muted small">
-            {rate ? `${money(rate)}/hr × hours worked` : 'No hourly rate set'}
+            {rate ? `${money(rate)}/hr × completed hours. Estimate before tax.` : 'No hourly rate set'}
           </p>
         </div>
       </div>

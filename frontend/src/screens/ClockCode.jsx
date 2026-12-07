@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { api } from '../api';
 import { toast } from '../toast';
 
@@ -11,6 +12,17 @@ export default function ClockCode({ user }) {
   const [enabled, setEnabled] = useState(true);
   const [error, setError] = useState('');
   const boxRef = useRef(null);
+  const [qr, setQr] = useState('');
+
+  // QR = link to this app's Clock In / Out with the current code filled in.
+  // Staff scan it with their phone camera and are clocked in/out in one tap.
+  useEffect(() => {
+    if (!data?.code) return;
+    const url = `${window.location.origin}/?view=clock&code=${data.code}`;
+    QRCode.toDataURL(url, { width: 360, margin: 1, color: { dark: '#2d1b4e', light: '#ffffff' } })
+      .then(setQr)
+      .catch(() => setQr(''));
+  }, [data?.code]);
   const expiresAt = useRef(0);
 
   async function load() {
@@ -81,9 +93,20 @@ export default function ClockCode({ user }) {
       {error && <p className="error">{error}</p>}
       <div className="card code-card" ref={boxRef}>
         <div className="muted code-title">Clock-in code</div>
-        <div className="code-digits" aria-live="polite" aria-label={`Code ${code.split('').join(' ')}`}>
-          <span>{code.slice(0, 3)}</span>
-          <span>{code.slice(3)}</span>
+        <div className="code-layout">
+          {qr && (
+            <div className="qr-box">
+              <img src={qr} alt="Scan to clock in or out" width="220" height="220" />
+              <div className="small">Scan with your phone camera</div>
+            </div>
+          )}
+          <div>
+            <div className="muted small">or type the code</div>
+            <div className="code-digits" aria-live="polite" aria-label={`Code ${code.split('').join(' ')}`}>
+              <span>{code.slice(0, 3)}</span>
+              <span>{code.slice(3)}</span>
+            </div>
+          </div>
         </div>
         <div className="code-bar" aria-hidden="true">
           <div className={`code-bar-fill ${left <= 10 ? 'low' : ''}`} style={{ width: `${pct}%` }} />
@@ -100,6 +123,7 @@ export default function ClockCode({ user }) {
       <div className="card">
         <h2>How it works</h2>
         <ul className="list">
+          <li><strong>Fastest:</strong> staff scan the QR with their phone camera. The app opens and clocks them in (or out) automatically, with no typing. They must already be logged in (Remember me).</li>
           <li>The code changes every 60 seconds. Staff must be at the salon to see it.</li>
           <li>Each code works once per person, so the same code can't clock someone in and then out.</li>
           <li>Five wrong codes lock that person out for 5 minutes.</li>

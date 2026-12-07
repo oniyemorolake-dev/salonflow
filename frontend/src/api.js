@@ -125,3 +125,19 @@ export function timeAgo(iso) {
   if (s < 604800) return `${Math.floor(s / 86400)} days ago`;
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+// Start of this week (Monday 00:00) and this month, local time.
+export function startOfWeek(d = new Date()) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+export function startOfMonth(d = new Date()) {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+// Completed hours since a date.
+export function hoursSince(shifts, since) {
+  return shifts
+    .filter((s) => s.clock_out && new Date(s.clock_in) >= since)
+    .reduce((t, s) => t + hoursBetween(s.clock_in, s.clock_out), 0);
+}
