@@ -883,3 +883,112 @@ tr.editing td {
     flex-basis: 100%;
   }
 }
+
+/* ---------- Clock-in code ---------- */
+.clock-form {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.clock-form label {
+  margin: 0;
+  flex: 0 1 260px;
+}
+.code-input {
+  font-size: 28px;
+  letter-spacing: 10px;
+  text-align: center;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-weight: 700;
+}
+.code-card {
+  text-align: center;
+  padding: 40px 20px;
+}
+.code-card:fullscreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background: #2d1b4e;
+  color: #fff;
+  border-radius: 0;
+}
+.code-card:fullscreen .muted,
+.code-card:fullscreen .code-help {
+  color: #d9c8f5;
+}
+.code-card:fullscreen .code-digits span {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: min(18vw, 200px);
+}
+.code-card:fullscreen .code-bar {
+  width: min(80vw, 900px);
+}
+.code-card:fullscreen .code-actions {
+  display: none;
+}
+.code-title {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+.code-digits {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 16px 0 20px;
+}
+.code-digits span {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: clamp(48px, 12vw, 96px);
+  font-weight: 800;
+  letter-spacing: 8px;
+  color: #2d1b4e;
+  background: #f1eaf9;
+  border-radius: 14px;
+  padding: 4px 16px;
+}
+.code-bar {
+  height: 8px;
+  background: #ede7f6;
+  border-radius: 4px;
+  overflow: hidden;
+  max-width: 420px;
+  margin: 0 auto 8px;
+}
+.code-bar-fill {
+  height: 100%;
+  background: #7b5ea7;
+  transition: width 0.5s linear;
+}
+.code-bar-fill.low {
+  background: #ef6c00;
+}
+.code-help {
+  margin: 16px 0;
+}
+.code-actions {
+  justify-content: center;
+}
+.setting-toggle {
+  margin-top: 8px;
+}
+
+.install-btn {
+  background: #b894e8;
+  color: #2d1b4e;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 10px;
+  margin-right: 12px;
+}
+.install-btn:hover:not(:disabled) {
+  background: #cdb2f0;
+}
+/* Installed app: respect phone notches */
+.topbar {
+  padding-top: max(12px, env(safe-area-inset-top));
+}

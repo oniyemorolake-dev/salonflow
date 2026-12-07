@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK (role IN ('owner', 'staff')),
   hourly_rate NUMERIC(10, 2),
   active BOOLEAN NOT NULL DEFAULT TRUE,     -- deactivated staff cannot log in, history is kept
-  last_login_at TIMESTAMPTZ
+  last_login_at TIMESTAMPTZ,
+  last_code_window BIGINT                   -- last clock code used, so a code works once per person
 );
 
 CREATE TABLE IF NOT EXISTS clients (
@@ -84,7 +85,9 @@ CREATE TABLE IF NOT EXISTS salon_settings (
   salon_name TEXT NOT NULL DEFAULT 'Intshi Hair',
   timezone TEXT NOT NULL DEFAULT 'America/Edmonton',
   loyalty_points_per_visit INTEGER NOT NULL DEFAULT 10,
-  rebook_weeks INTEGER NOT NULL DEFAULT 3            -- 0 = no automatic rebooking reminder
+  rebook_weeks INTEGER NOT NULL DEFAULT 3,           -- 0 = no automatic rebooking reminder
+  require_clock_code BOOLEAN NOT NULL DEFAULT TRUE,  -- staff must enter the rotating code to clock in/out
+  clock_secret TEXT                                  -- secret the rotating code is made from (never sent to the browser)
 );
 
 CREATE TABLE IF NOT EXISTS activity_log (
@@ -119,3 +122,6 @@ ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
 -- For a database created from an earlier version of this file:
 ALTER TABLE users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_code_window BIGINT;
+ALTER TABLE salon_settings ADD COLUMN IF NOT EXISTS require_clock_code BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE salon_settings ADD COLUMN IF NOT EXISTS clock_secret TEXT;

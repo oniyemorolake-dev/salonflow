@@ -1,5 +1,9 @@
 # SalonFlow — Phase 3 Prototype
 
+**Live demo:** https://salonflow-one.vercel.app (API: https://salonflow-api-b70a.onrender.com/api/health)
+The live API runs in demo mode (in-memory database), so data resets when Render
+restarts it or it sleeps after about 15 minutes idle. The first visit after a sleep takes about 30–60 seconds.
+
 Minimal **working** local prototype for the SAIT pre-capstone project (Group 9).
 Built from scratch for the Phase 3 presentation. It is a starter, not a finished
 product: Login, Dashboard, Clock In / Out, Clients, and Payroll all work end to
@@ -63,14 +67,27 @@ prototype/
 | --- | --- | --- |
 | Login | everyone | Remember me, Forgot password help |
 | Dashboard | everyone | My Tasks, Hours Worked, Estimated Pay, Clock In/Out button, rebooking reminders. The owner also sees who is on shift now and the open pay period |
-| Clock In / Out | everyone | Start or end a shift and log tasks against clients |
+| Clock In / Out | everyone | Enter the rotating **clock-in code**, start or end a shift, log tasks against clients |
+| Clock code | owner | The 6-digit code that changes every 60 s, for a front-desk tablet. Full screen, New code now |
 | Timesheets | everyone | Your own shifts (owner: everyone's, filter by staff/date, **edit a shift**). ⬇ CSV |
 | Clients | everyone | Search, add, edit, visit history, loyalty points. ⬇ CSV |
 | Payroll | owner | Pay periods, hours × rate per staff, approve, **close**. ⬇ CSV, ⬇ printable payslip per staff |
 | Admin → Staff | owner | Search and filter, on-shift-now status, last login and last shift, add, edit, reset password, deactivate/reactivate (with confirmations). ⬇ CSV |
 | Admin → staff page | owner | One person's shifts (edit), tasks, payroll history, payslips. ⬇ timesheet CSV |
 | Admin → Activity log | owner | Who changed what and when (staff, shifts, payroll, clients, settings). ⬇ CSV |
-| Admin → Salon settings | owner | Salon name, time zone, loyalty points per visit, automatic rebooking reminder (weeks) |
+| Admin → Salon settings | owner | Salon name, time zone, loyalty points per visit, automatic rebooking reminder (weeks), clock-in code on/off |
+
+**Clock-in code (anti buddy-punching).** Staff must type the code on the
+salon's screen to clock in or out, so they have to be there. The code is
+HMAC-based like an authenticator app (secret stays on the server), changes
+every 60 s, works once per person, and 5 wrong tries lock that person out for
+5 minutes. "New code now" kills every earlier code.
+
+**PWA.** SalonFlow installs like an app (Install app button in Chrome/Edge/
+Android, or Share → Add to Home Screen on iPhone). It has a home-screen icon,
+opens full screen, and has shortcuts to Clock In/Out and Clients. A service
+worker caches the app shell for a fast, offline-capable start, but never
+caches API data (pay, shifts, clock codes are always live).
 
 Rules worth knowing:
 - Deactivated staff are signed out right away and cannot log in. Their shifts and pay history are kept.
@@ -182,10 +199,15 @@ Base: `http://localhost:5000/api`. All routes except login need a
 | GET /settings | staff, owner | Salon settings |
 | PUT /settings | owner | Update salon name, time zone, points per visit, rebook weeks |
 | GET /activity | owner | Activity log (?limit=) |
+| GET /clock-code | owner | Current clock-in code + seconds left |
+| POST /clock-code/regenerate | owner | New secret: earlier codes stop working |
+
+`POST /shifts/clock-in` and `POST /shifts/:id/clock-out` take `{ "code": "123456" }`
+when the clock-in code is switched on.
 
 ## What was verified (Dec 7, 2026)
 
-- 107 automated API checks (66 core + 41 Admin console) pass **in demo mode
+- 122 automated API checks (66 core + 41 Admin console + 15 clock-in code) pass **in demo mode
   (pg-mem)** and **against a real PostgreSQL 16 server** with `DATABASE_URL` set. They cover auth (401/403),
   staff management, clock in/out (including two clock-ins at the same moment),
   tasks, own-shift rules, payroll math, approval, clients, visits, loyalty

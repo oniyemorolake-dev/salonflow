@@ -13,6 +13,12 @@ export default function Dashboard({ user, go }) {
   const [busy, setBusy] = useState(false);
 
   const isOwner = user.role === 'owner';
+  const [needCode, setNeedCode] = useState(true);
+  useEffect(() => {
+    api('/api/settings')
+      .then((s) => setNeedCode(s.require_clock_code !== false))
+      .catch(() => {});
+  }, []);
 
   async function load() {
     try {
@@ -48,6 +54,8 @@ export default function Dashboard({ user, go }) {
   const rate = Number(user.hourly_rate) || 0;
 
   async function toggleClock() {
+    // With the clock-in code switched on, the code is entered on the Clock In / Out screen.
+    if (needCode) return go('clock');
     setError('');
     setBusy(true);
     try {

@@ -9,6 +9,8 @@ export default function ClockInOut({ user }) {
   const [busy, setBusy] = useState(false);
   const [taskText, setTaskText] = useState('');
   const [taskClient, setTaskClient] = useState('');
+  const [needCode, setNeedCode] = useState(true);
+  const [code, setCode] = useState('');
 
   function load() {
     // The owner's GET /api/shifts returns everyone's shifts; this screen is
@@ -23,6 +25,9 @@ export default function ClockInOut({ user }) {
 
   useEffect(() => {
     load();
+    api('/api/settings')
+      .then((s) => setNeedCode(s.require_clock_code !== false))
+      .catch(() => {});
   }, []);
 
   const openShift = shifts.find((s) => !s.clock_out);
@@ -31,7 +36,8 @@ export default function ClockInOut({ user }) {
     setError('');
     setBusy(true);
     try {
-      await api('/api/shifts/clock-in', { method: 'POST' });
+      await api('/api/shifts/clock-in', { method: 'POST', body: needCode ? { code } : {} });
+      setCode('');
       toast('Clocked in — your shift has started.');
       await load();
     } catch (e) {
@@ -45,7 +51,11 @@ export default function ClockInOut({ user }) {
     setError('');
     setBusy(true);
     try {
-      await api(`/api/shifts/${openShift.id}/clock-out`, { method: 'POST' });
+      await api(`/api/shifts/${openShift.id}/clock-out`, {
+        method: 'POST',
+        body: needCode ? { code } : {},
+      });
+      setCode('');
       toast('Clocked out — your shift has been saved.');
       await load();
     } catch (e) {
@@ -84,17 +94,25 @@ export default function ClockInOut({ user }) {
             <p>
               Started {fmtDateTime(openShift.clock_in)} · {user.name}
             </p>
-            <button className="danger" onClick={clockOut} disabled={busy}>
-              Clock out
-            </button>
+            <ClockForm
+              needCode={needCode}
+              code={code}
+              setCode={setCode}
+              busy={busy}
+              onSubmit={clockOut}
+              label="Clock out"
+              danger
+            />
           </div>
         ) : (
           <div>
             <h2>You are clocked out</h2>
-            <p className="muted">Press clock in when your shift starts.</p>
-            <button onClick={clockIn} disabled={busy}>
-              Clock in
-            </button>
+            <p className="muted">
+              {needCode
+                ? 'Enter the 6-digit code shown on the salon screen, then clock in.'
+                : 'Press clock in when your shift starts.'}
+            </p>
+            <ClockForm needCode={needCode} code={code} setCode={setCode} busy={busy} onSubmit={clockIn} label="Clock in" />
           </div>
         )}
       </div>
@@ -171,5 +189,43 @@ export default function ClockInOut({ user }) {
         )}
       </div>
     </div>
+  );
+}
+
+// Code box + button. The code comes from the owner's Clock code screen at the
+// salon and changes every 60 seconds.
+function ClockForm({ needCode, code, setCode, busy, onSubmit, label, danger }) {
+  return (
+    <form
+      className="clock-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
+      {needCode && (
+        <label>
+          Clock-in code
+          <input
+            className="code-input"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            placeholder="••••••"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            required
+            aria-describedby="code-help"
+          />
+          <span id="code-help" className="hint">
+            Shown on the salon's front-desk screen. It changes every minute and works once.
+          </span>
+        </label>
+      )}
+      <button type="submit" className={danger ? 'danger' : ''} disabled={busy || (needCode && code.length !== 6)}>
+        {label}
+      </button>
+    </form>
   );
 }

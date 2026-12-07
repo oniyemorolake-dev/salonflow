@@ -19,6 +19,6 @@ services:
       - key: DATABASE_URL
         sync: false # paste the Supabase session-pooler URI in the dashboard
       - key: CORS_ORIGIN
-        sync: false # your Vercel URL, e.g. https://salonflow.vercel.app
+        value: https://salonflow-one.vercel.app # the live frontend (Vercel)
       - key: SALON_TZ
         value: America/Edmonton

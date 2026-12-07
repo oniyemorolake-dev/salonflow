@@ -5,6 +5,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const pool = require('./db');
 const { signToken, authenticate, requireOwner } = require('./auth');
 
@@ -50,13 +51,98 @@ const DEFAULT_SETTINGS = {
   timezone: salonTz,
   loyalty_points_per_visit: 10,
   rebook_weeks: 3,
+  require_clock_code: true,
 };
+// Internal: includes clock_secret. Never send this object to the browser;
+// use publicSettings() instead.
 async function getSettings() {
   const { rows } = await pool.query('SELECT * FROM salon_settings WHERE id = 1');
   const s = rows[0] ? { ...DEFAULT_SETTINGS, ...rows[0] } : { ...DEFAULT_SETTINGS };
   delete s.id;
   if (validTz(s.timezone)) salonTz = s.timezone;
   return s;
+}
+function publicSettings(s) {
+  const { clock_secret, ...rest } = s;
+  return rest;
+}
+
+// ------------------------------------------------------------------ Rotating clock code
+// A 6-digit code that changes every CODE_PERIOD seconds (same idea as an
+// authenticator app, HMAC-based). The owner shows it on a screen at the salon;
+// staff must type it to clock in or out, so they have to be there in person.
+const CODE_PERIOD = 60;
+const currentWindow = () => Math.floor(Date.now() / 1000 / CODE_PERIOD);
+
+function codeFor(secret, window) {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(window));
+  const h = crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(msg).digest();
+  const offset = h[h.length - 1] & 0x0f;
+  const bin = ((h[offset] & 0x7f) << 24) | (h[offset + 1] << 16) | (h[offset + 2] << 8) | h[offset + 3];
+  return String(bin % 1000000).padStart(6, '0');
+}
+
+async function clockSecret() {
+  const s = await getSettings();
+  if (s.clock_secret) return s.clock_secret;
+  return rotateClockSecret();
+}
+
+async function rotateClockSecret() {
+  const secret = crypto.randomBytes(32).toString('hex');
+  const exists = (await pool.query('SELECT id FROM salon_settings WHERE id = 1')).rows.length;
+  if (exists) {
+    await pool.query('UPDATE salon_settings SET clock_secret = $1 WHERE id = 1', [secret]);
+  } else {
+    await pool.query('INSERT INTO salon_settings (id, clock_secret) VALUES (1, $1)', [secret]);
+  }
+  // Old codes are dead with the new secret, so the once-per-person check starts fresh.
+  await pool.query('UPDATE users SET last_code_window = NULL');
+  return secret;
+}
+
+// Wrong-code lockout: 5 wrong tries in 5 minutes locks that person for 5 minutes.
+const badTries = new Map(); // user id -> [timestamps]
+const LOCK_TRIES = 5;
+const LOCK_MS = 5 * 60 * 1000;
+
+// Returns null when the code is fine, or { status, error } to send back.
+async function checkClockCode(user, code) {
+  const settings = await getSettings();
+  if (!settings.require_clock_code) return null;
+  const now = Date.now();
+  const tries = (badTries.get(user.id) || []).filter((t) => now - t < LOCK_MS);
+  badTries.set(user.id, tries);
+  if (tries.length >= LOCK_TRIES) {
+    const wait = Math.ceil((LOCK_MS - (now - tries[0])) / 60000);
+    return { status: 429, error: `Too many wrong codes. Try again in ${wait} minute${wait > 1 ? 's' : ''}.` };
+  }
+  const entered = String(code || '').replace(/\s/g, '');
+  if (!entered) {
+    return { status: 400, error: 'Enter the clock-in code shown at the salon', code_required: true };
+  }
+  const secret = await clockSecret();
+  const w = currentWindow();
+  // Accept the current code and the one just before (covers the changeover).
+  const match = [w, w - 1].find((win) => codeFor(secret, win) === entered);
+  if (match === undefined) {
+    tries.push(now);
+    const left = LOCK_TRIES - tries.length;
+    return {
+      status: 400,
+      error: left > 0 ? `Wrong or expired code. ${left} tr${left === 1 ? 'y' : 'ies'} left.` : 'Too many wrong codes. Try again in 5 minutes.',
+      code_required: true,
+    };
+  }
+  const { rows } = await pool.query('SELECT last_code_window FROM users WHERE id = $1', [user.id]);
+  const last = rows[0]?.last_code_window == null ? null : Number(rows[0].last_code_window);
+  if (last !== null && last >= match) {
+    return { status: 400, error: 'You already used this code. Wait for the next one.', code_required: true };
+  }
+  await pool.query('UPDATE users SET last_code_window = $1 WHERE id = $2', [match, user.id]);
+  badTries.delete(user.id);
+  return null;
 }
 
 // Activity log: who changed what. Never lets a logging failure break a request.
@@ -286,6 +372,12 @@ app.post(
   '/api/shifts/clock-in',
   authenticate,
   ah(async (req, res) => {
+    const open0 = await pool.query('SELECT id FROM shifts WHERE user_id = $1 AND clock_out IS NULL', [
+      req.user.id,
+    ]);
+    if (open0.rows.length) return res.status(400).json({ error: 'You are already clocked in' });
+    const bad = await checkClockCode(req.user, (req.body || {}).code);
+    if (bad) return res.status(bad.status).json(bad);
     const open = await pool.query(
       'SELECT id FROM shifts WHERE user_id = $1 AND clock_out IS NULL',
       [req.user.id]
@@ -320,6 +412,10 @@ app.post(
       return res.status(403).json({ error: 'Not your shift' });
     }
     if (shift.clock_out) return res.status(400).json({ error: 'Already clocked out' });
+    if (shift.user_id === req.user.id) {
+      const bad = await checkClockCode(req.user, (req.body || {}).code);
+      if (bad) return res.status(bad.status).json(bad);
+    }
     const done = await pool.query(
       'UPDATE shifts SET clock_out = now() WHERE id = $1 RETURNING *',
       [req.params.id]
@@ -810,7 +906,7 @@ app.put(
 app.get(
   '/api/settings',
   authenticate,
-  ah(async (req, res) => res.json(await getSettings()))
+  ah(async (req, res) => res.json(publicSettings(await getSettings())))
 );
 
 app.put(
@@ -826,7 +922,11 @@ app.put(
       loyalty_points_per_visit:
         b.loyalty_points_per_visit !== undefined ? Number(b.loyalty_points_per_visit) : cur.loyalty_points_per_visit,
       rebook_weeks: b.rebook_weeks !== undefined ? Number(b.rebook_weeks) : cur.rebook_weeks,
+      require_clock_code: b.require_clock_code !== undefined ? b.require_clock_code : cur.require_clock_code,
     };
+    if (typeof next.require_clock_code !== 'boolean') {
+      return res.status(400).json({ error: 'require_clock_code must be true or false' });
+    }
     if (!next.salon_name) return res.status(400).json({ error: 'Salon name is required' });
     if (!validTz(next.timezone)) return res.status(400).json({ error: 'Unknown time zone' });
     if (!Number.isInteger(next.loyalty_points_per_visit) || next.loyalty_points_per_visit < 0 || next.loyalty_points_per_visit > 1000) {
@@ -836,15 +936,23 @@ app.put(
       return res.status(400).json({ error: 'Rebook reminder must be 0 to 52 weeks' });
     }
     const exists = (await pool.query('SELECT id FROM salon_settings WHERE id = 1')).rows.length;
-    const params = [next.salon_name, next.timezone, next.loyalty_points_per_visit, next.rebook_weeks];
+    const params = [
+      next.salon_name,
+      next.timezone,
+      next.loyalty_points_per_visit,
+      next.rebook_weeks,
+      next.require_clock_code,
+    ];
     if (exists) {
       await pool.query(
-        'UPDATE salon_settings SET salon_name = $1, timezone = $2, loyalty_points_per_visit = $3, rebook_weeks = $4 WHERE id = 1',
+        'UPDATE salon_settings SET salon_name = $1, timezone = $2, loyalty_points_per_visit = $3, rebook_weeks = $4, ' +
+          'require_clock_code = $5 WHERE id = 1',
         params
       );
     } else {
       await pool.query(
-        'INSERT INTO salon_settings (id, salon_name, timezone, loyalty_points_per_visit, rebook_weeks) VALUES (1, $1, $2, $3, $4)',
+        'INSERT INTO salon_settings (id, salon_name, timezone, loyalty_points_per_visit, rebook_weeks, require_clock_code) ' +
+          'VALUES (1, $1, $2, $3, $4, $5)',
         params
       );
     }
@@ -852,7 +960,37 @@ app.put(
     if (changed.length) {
       await logActivity(req.user.id, 'Updated salon settings', changed.map((k) => `${k}: ${next[k]}`).join(', '));
     }
-    res.json(await getSettings());
+    res.json(publicSettings(await getSettings()));
+  })
+);
+
+// ------------------------------------------------------------------ Clock code (owner)
+app.get(
+  '/api/clock-code',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const secret = await clockSecret();
+    const w = currentWindow();
+    const expiresIn = (w + 1) * CODE_PERIOD - Math.floor(Date.now() / 1000);
+    res.json({ code: codeFor(secret, w), expires_in: expiresIn, period: CODE_PERIOD });
+  })
+);
+
+// New secret: every earlier code stops working at once (e.g. a code was shared).
+app.post(
+  '/api/clock-code/regenerate',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const secret = await rotateClockSecret();
+    await logActivity(req.user.id, 'Regenerated clock-in code', 'Earlier codes no longer work');
+    const w = currentWindow();
+    res.json({
+      code: codeFor(secret, w),
+      expires_in: (w + 1) * CODE_PERIOD - Math.floor(Date.now() / 1000),
+      period: CODE_PERIOD,
+    });
   })
 );
 

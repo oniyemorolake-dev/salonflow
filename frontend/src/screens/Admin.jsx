@@ -809,6 +809,18 @@ function SettingsTab() {
             <span className="hint">A reminder is created automatically when a visit is saved.</span>
           </label>
         </div>
+        <label className="checkbox setting-toggle">
+          <input
+            type="checkbox"
+            checked={form.require_clock_code !== false}
+            onChange={(e) => setForm({ ...form, require_clock_code: e.target.checked })}
+          />
+          Require the rotating clock-in code to clock in and out
+        </label>
+        <span className="hint">
+          Staff must type the code shown on the Clock code screen at the salon. This stops clocking in for
+          someone else from home.
+        </span>
         <button type="submit">Save settings</button>
       </form>
     </div>

@@ -1,0 +1,22 @@
+{
+  "name": "SalonFlow: staff hours, pay and clients",
+  "short_name": "SalonFlow",
+  "description": "Clock in and out, log tasks, manage client records and payroll for the salon.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f2fb",
+  "theme_color": "#2d1b4e",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Clock In / Out", "url": "/?view=clock", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Clients", "url": "/?view=clients", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
