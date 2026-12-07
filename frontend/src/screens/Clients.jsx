@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { toast } from '../toast';
+import { downloadCSV } from '../download';
 import { api, fmtDate } from '../api';
 
 const EMPTY_FORM = { name: '', phone: '', hair_type: '', allergies: '', preferences: '' };
@@ -15,7 +17,6 @@ export default function Clients() {
   const [editForm, setEditForm] = useState(EMPTY_FORM);
   const [pointsInput, setPointsInput] = useState('');
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
 
   function loadList(q) {
     api('/api/clients' + (q ? `?q=${encodeURIComponent(q)}` : ''))
@@ -52,11 +53,10 @@ export default function Clients() {
   async function addClient(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
       const created = await api('/api/clients', { method: 'POST', body: form });
       setForm(EMPTY_FORM);
-      setInfo(`Client ${created.name} added.`);
+      toast(`Client ${created.name} added.`);
       loadList(query);
     } catch (err) {
       setError(err.message);
@@ -77,12 +77,11 @@ export default function Clients() {
   async function saveEdit(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
       const updated = await api(`/api/clients/${selected.id}`, { method: 'PUT', body: editForm });
       setSelected(updated);
       setEditing(false);
-      setInfo('Client details updated.');
+      toast('Client details updated.');
       loadList(query);
     } catch (err) {
       setError(err.message);
@@ -92,14 +91,13 @@ export default function Clients() {
   async function savePoints(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
       const l = await api(`/api/clients/${selected.id}/loyalty`, {
         method: 'PUT',
         body: { points: Number(pointsInput) },
       });
       setLoyalty(l);
-      setInfo('Loyalty points updated.');
+      toast('Loyalty points updated.');
     } catch (err) {
       setError(err.message);
     }
@@ -108,11 +106,10 @@ export default function Clients() {
   async function addVisit(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
-      await api(`/api/clients/${selected.id}/visits`, { method: 'POST', body: visitForm });
+      const v = await api(`/api/clients/${selected.id}/visits`, { method: 'POST', body: visitForm });
       setVisitForm({ services: '', notes: '' });
-      setInfo('Visit saved — client earned 10 loyalty points.');
+      toast(`Visit saved. ${selected.name} earned ${v.points_earned ?? 10} loyalty points.`);
       select(selected);
     } catch (err) {
       setError(err.message);
@@ -123,7 +120,6 @@ export default function Clients() {
     <div>
       <h1>Clients</h1>
       {error && <p className="error">{error}</p>}
-      {info && <p className="success">{info}</p>}
 
       <div className="card">
         <form onSubmit={search}>
@@ -150,7 +146,27 @@ export default function Clients() {
       </div>
 
       <div className="card">
-        <h2>All clients ({clients.length})</h2>
+        <div className="spread">
+          <h2>All clients ({clients.length})</h2>
+          <button
+            className="secondary small"
+            onClick={() =>
+              downloadCSV(
+                'salonflow-clients.csv',
+                [
+                  ['Name', (c) => c.name],
+                  ['Phone', (c) => c.phone || ''],
+                  ['Hair type', (c) => c.hair_type || ''],
+                  ['Allergies', (c) => c.allergies || ''],
+                  ['Preferences', (c) => c.preferences || ''],
+                ],
+                clients
+              )
+            }
+          >
+            ⬇ Download CSV
+          </button>
+        </div>
         {clients.length === 0 ? (
           <p className="muted">No clients found.</p>
         ) : (

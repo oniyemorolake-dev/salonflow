@@ -32,8 +32,9 @@ open pay period (Dec 1–14, 2026).
 
 ```
 prototype/
-├── schema.sql            # 9 tables (users, clients, shifts, shift_tasks,
+├── schema.sql            # the 9 core tables (users, clients, shifts, shift_tasks,
 │                         # pay_periods, payroll_entries, visits, loyalty, reminders)
+│                         # + salon_settings and activity_log (Admin console)
 │                         # + Supabase-only section: one-open-shift index, Row Level Security
 ├── seed.sql              # demo users, clients, visits, loyalty, reminders, pay period
 ├── README.md             # this file
@@ -55,6 +56,28 @@ prototype/
     ├── .env.example      # copy to .env
     └── package.json
 ```
+
+## What's in the app
+
+| Screen | Who | What you can do |
+| --- | --- | --- |
+| Login | everyone | Remember me, Forgot password help |
+| Dashboard | everyone | My Tasks, Hours Worked, Estimated Pay, Clock In/Out button, rebooking reminders. The owner also sees who is on shift now and the open pay period |
+| Clock In / Out | everyone | Start or end a shift and log tasks against clients |
+| Timesheets | everyone | Your own shifts (owner: everyone's, filter by staff/date, **edit a shift**). ⬇ CSV |
+| Clients | everyone | Search, add, edit, visit history, loyalty points. ⬇ CSV |
+| Payroll | owner | Pay periods, hours × rate per staff, approve, **close**. ⬇ CSV, ⬇ printable payslip per staff |
+| Admin → Staff | owner | Search and filter, on-shift-now status, last login and last shift, add, edit, reset password, deactivate/reactivate (with confirmations). ⬇ CSV |
+| Admin → staff page | owner | One person's shifts (edit), tasks, payroll history, payslips. ⬇ timesheet CSV |
+| Admin → Activity log | owner | Who changed what and when (staff, shifts, payroll, clients, settings). ⬇ CSV |
+| Admin → Salon settings | owner | Salon name, time zone, loyalty points per visit, automatic rebooking reminder (weeks) |
+
+Rules worth knowing:
+- Deactivated staff are signed out right away and cannot log in. Their shifts and pay history are kept.
+- Role changes take effect on the next click, with no new login needed.
+- Shifts in an approved or closed pay period are locked and can't be edited.
+- Saving a visit adds loyalty points and (if switched on) a rebooking reminder N weeks later.
+- CSV files open in Excel or Google Sheets. Payslips open in a new tab: print them or Save as PDF (allow pop-ups).
 
 ## Quick start — no Supabase needed (demo mode)
 
@@ -137,15 +160,18 @@ Base: `http://localhost:5000/api`. All routes except login need a
 | POST /auth/logout | logged in | Log out (frontend deletes the token) |
 | GET /staff | owner | List staff |
 | POST /staff | owner | Create staff / owner account |
-| PUT /staff/:id | owner | Update name, rate, role (optional `password` to reset a forgotten password) |
+| GET /staff/:id | owner | One staff member + their payroll history |
+| PUT /staff/:id | owner | Update name, rate, role, `active` (deactivate/reactivate), optional `password` reset |
 | POST /shifts/clock-in | staff | Start a shift (one open shift at a time) |
 | POST /shifts/:id/clock-out | staff (own) | End a shift |
 | GET /shifts | staff (own) / owner (all) | List shifts with their tasks, optional ?user=&from=&to= (dates inclusive) |
+| PUT /shifts/:id | owner | Fix a shift's clock-in / clock-out (locked once its pay period is approved) |
 | POST /shifts/:id/tasks | staff (own) | Log a task in a shift |
 | GET /pay-periods | owner | List pay periods |
 | POST /pay-periods | owner | Open a pay period |
 | GET /pay-periods/:id/summary | owner | Hours + gross pay per staff member (frozen once approved) |
 | POST /pay-periods/:id/approve | owner | Calculate final figures and approve the period |
+| POST /pay-periods/:id/close | owner | Close an approved period (final) |
 | GET /clients | staff, owner | List / search clients (?q=) |
 | POST /clients | staff, owner | Add a client |
 | GET / PUT /clients/:id | staff, owner | View / update a client |
@@ -153,11 +179,14 @@ Base: `http://localhost:5000/api`. All routes except login need a
 | GET / PUT /clients/:id/loyalty | staff, owner | Loyalty points & visit count |
 | GET /reminders | staff, owner | Pending rebooking reminders |
 | PUT /reminders/:id | staff, owner | Mark a reminder done |
+| GET /settings | staff, owner | Salon settings |
+| PUT /settings | owner | Update salon name, time zone, points per visit, rebook weeks |
+| GET /activity | owner | Activity log (?limit=) |
 
 ## What was verified (Dec 7, 2026)
 
-- 66 automated API checks pass **in demo mode (pg-mem)** and **against a real
-  PostgreSQL 16 server** with `DATABASE_URL` set. They cover auth (401/403),
+- 107 automated API checks (66 core + 41 Admin console) pass **in demo mode
+  (pg-mem)** and **against a real PostgreSQL 16 server** with `DATABASE_URL` set. They cover auth (401/403),
   staff management, clock in/out (including two clock-ins at the same moment),
   tasks, own-shift rules, payroll math, approval, clients, visits, loyalty
   and reminders.
@@ -171,6 +200,11 @@ Base: `http://localhost:5000/api`. All routes except login need a
   Profile, Settings sign-out. Then owner login with Remember Me (survives
   reload), owner dashboard, payroll approval, password reset in Admin, and the
   mobile layout.
+- Admin console walkthrough (Chrome): search, add staff, promote with
+  confirmation, deactivate (then the login is refused), fix a forgotten
+  clock-out, locked shift after approval, approve → close, salon settings,
+  activity log, and every download (staff, timesheet, payroll, clients and
+  activity CSVs, payslip).
 - `NODE_ENV=production` without `JWT_SECRET` refuses to start; `CORS_ORIGIN`
   blocks other origins.
 

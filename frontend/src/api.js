@@ -113,3 +113,15 @@ export function localDate(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+// "5 min ago", "yesterday", "Dec 3".
+export function timeAgo(iso) {
+  if (!iso) return 'Never';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return 'Just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 172800) return 'Yesterday';
+  if (s < 604800) return `${Math.floor(s / 86400)} days ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}

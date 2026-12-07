@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { toast } from '../toast';
+import { downloadCSV, printPayslip } from '../download';
 import { api, fmtDate, hoursBetween, money } from '../api';
 
 export default function Payroll({ user }) {
@@ -8,7 +10,6 @@ export default function Payroll({ user }) {
   const [myShifts, setMyShifts] = useState([]);
   const [form, setForm] = useState({ start_date: '', end_date: '' });
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
 
   const isOwner = user.role === 'owner';
 
@@ -38,14 +39,13 @@ export default function Payroll({ user }) {
   async function createPeriod(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
       const created = await api('/api/pay-periods', { method: 'POST', body: form });
       setForm({ start_date: '', end_date: '' });
       const p = await api('/api/pay-periods');
       setPeriods(p);
       setSelectedId(String(created.id));
-      setInfo('Pay period created.');
+      toast('Pay period created.');
     } catch (err) {
       setError(err.message);
     }
@@ -53,16 +53,69 @@ export default function Payroll({ user }) {
 
   async function approve() {
     setError('');
-    setInfo('');
     if (!window.confirm('Approve payroll for this period? The hours and pay will be locked.')) return;
     try {
       const s = await api(`/api/pay-periods/${selectedId}/approve`, { method: 'POST' });
       setSummary(s);
-      setInfo('Payroll approved. Figures for this period are now locked.');
+      toast('Payroll approved. Figures for this period are now locked.');
       setPeriods(await api('/api/pay-periods'));
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function closePeriod() {
+    setError('');
+    if (!window.confirm('Close this pay period? It becomes final and read-only.')) return;
+    try {
+      const s = await api(`/api/pay-periods/${selectedId}/close`, { method: 'POST' });
+      setSummary(s);
+      toast('Pay period closed.');
+      setPeriods(await api('/api/pay-periods'));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function periodLabel(p) {
+    return p ? `${fmtDate(p.start_date)} – ${fmtDate(p.end_date)}` : '';
+  }
+
+  function exportCSV() {
+    const p = periods.find((x) => String(x.id) === selectedId);
+    downloadCSV(
+      `payroll-${p.start_date}-to-${p.end_date}.csv`,
+      [
+        ['Staff', (e) => e.name],
+        ['Period start', () => p.start_date],
+        ['Period end', () => p.end_date],
+        ['Status', () => p.status],
+        ['Hourly rate', (e) => Number(e.hourly_rate).toFixed(2)],
+        ['Hours', (e) => Number(e.total_hours).toFixed(2)],
+        ['Gross pay', (e) => Number(e.gross_pay).toFixed(2)],
+      ],
+      summary.entries
+    );
+  }
+
+  async function payslip(e) {
+    const p = periods.find((x) => String(x.id) === selectedId);
+    let salonName = 'SalonFlow';
+    try {
+      salonName = (await api('/api/settings')).salon_name;
+    } catch {
+      // use the default name
+    }
+    const opened = printPayslip({
+      salonName,
+      staffName: e.name,
+      periodLabel: periodLabel(p),
+      status: p.status,
+      hours: e.total_hours,
+      rate: e.hourly_rate,
+      gross: e.gross_pay,
+    });
+    if (!opened) toast('Allow pop-ups to open the payslip', 'error');
   }
 
   // Staff view: their own hours and estimated pay (payroll itself is owner-only).
@@ -108,7 +161,6 @@ export default function Payroll({ user }) {
     <div>
       <h1>Payroll</h1>
       {error && <p className="error">{error}</p>}
-      {info && <p className="success">{info}</p>}
 
       <div className="card">
         <h2>Pay periods</h2>
@@ -131,7 +183,14 @@ export default function Payroll({ user }) {
       </div>
 
       <div className="card">
-        <h2>Payroll summary</h2>
+        <div className="spread">
+          <h2>Payroll summary</h2>
+          {summary && summary.entries.length > 0 && (
+            <button className="secondary small" onClick={exportCSV}>
+              ⬇ Download CSV
+            </button>
+          )}
+        </div>
         {!summary || summary.entries.length === 0 ? (
           <p className="muted">
             No completed shifts in this period yet — clock in and out first, then the hours
@@ -145,6 +204,7 @@ export default function Payroll({ user }) {
                 <th>Rate</th>
                 <th>Hours</th>
                 <th>Gross pay</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -154,6 +214,11 @@ export default function Payroll({ user }) {
                   <td>{money(e.hourly_rate)}/hr</td>
                   <td>{Number(e.total_hours).toFixed(2)}</td>
                   <td>{money(e.gross_pay)}</td>
+                  <td>
+                    <button className="secondary small" onClick={() => payslip(e)}>
+                      ⬇ Payslip
+                    </button>
+                  </td>
                 </tr>
               ))}
               <tr className="total">
@@ -161,17 +226,25 @@ export default function Payroll({ user }) {
                 <td></td>
                 <td>{summary.entries.reduce((t, e) => t + Number(e.total_hours), 0).toFixed(2)}</td>
                 <td>{money(summary.entries.reduce((t, e) => t + Number(e.gross_pay), 0))}</td>
+                <td></td>
               </tr>
             </tbody>
           </table>
         )}
         <p className="muted small">
           Pay = hours worked × hourly rate. Only completed (clocked-out) shifts count.
-          {period && period.status !== 'open' && ' This period is approved, so its figures are locked.'}
+          {period && period.status !== 'open' && ` This period is ${period.status}, so its figures are locked.`}
         </p>
         {period && period.status === 'open' && summary && summary.entries.length > 0 && (
           <p>
             <button onClick={approve}>Approve payroll</button>
+          </p>
+        )}
+        {period && period.status === 'approved' && (
+          <p>
+            <button className="secondary" onClick={closePeriod}>
+              Close pay period
+            </button>
           </p>
         )}
       </div>

@@ -29,3 +29,7 @@ INSERT INTO visits (client_id, user_id, date, services, notes) VALUES
 INSERT INTO reminders (client_id, due_date, status) VALUES
   (1, '2026-12-24', 'pending'),
   (2, '2027-01-04', 'pending');
+
+INSERT INTO salon_settings (id, salon_name, timezone, loyalty_points_per_visit, rebook_weeks) VALUES
+  (1, 'Intshi Hair', 'America/Edmonton', 10, 3)
+ON CONFLICT (id) DO NOTHING;

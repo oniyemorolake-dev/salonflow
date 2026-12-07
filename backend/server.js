@@ -23,14 +23,68 @@ const PORT = process.env.PORT || 5000;
 // The salon's time zone. Shifts are assigned to pay-period days by the
 // salon's local calendar date, not UTC (a 6 pm Calgary shift is already the
 // next day in UTC).
-const SALON_TZ = process.env.SALON_TZ || 'America/Edmonton';
-const dayFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: SALON_TZ,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-const salonDate = (ts) => dayFmt.format(new Date(ts)); // 'YYYY-MM-DD'
+// The time zone comes from salon settings (Admin → Salon settings), falling
+// back to SALON_TZ, then America/Edmonton.
+let salonTz = process.env.SALON_TZ || 'America/Edmonton';
+const fmtCache = new Map();
+function salonDate(ts) {
+  if (!fmtCache.has(salonTz)) {
+    fmtCache.set(
+      salonTz,
+      new Intl.DateTimeFormat('en-CA', { timeZone: salonTz, year: 'numeric', month: '2-digit', day: '2-digit' })
+    );
+  }
+  return fmtCache.get(salonTz).format(new Date(ts)); // 'YYYY-MM-DD'
+}
+const validTz = (tz) => {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const DEFAULT_SETTINGS = {
+  salon_name: 'Intshi Hair',
+  timezone: salonTz,
+  loyalty_points_per_visit: 10,
+  rebook_weeks: 3,
+};
+async function getSettings() {
+  const { rows } = await pool.query('SELECT * FROM salon_settings WHERE id = 1');
+  const s = rows[0] ? { ...DEFAULT_SETTINGS, ...rows[0] } : { ...DEFAULT_SETTINGS };
+  delete s.id;
+  if (validTz(s.timezone)) salonTz = s.timezone;
+  return s;
+}
+
+// Activity log: who changed what. Never lets a logging failure break a request.
+async function logActivity(userId, action, details = '') {
+  try {
+    await pool.query('INSERT INTO activity_log (user_id, action, details) VALUES ($1, $2, $3)', [
+      userId,
+      action,
+      details,
+    ]);
+  } catch (e) {
+    console.error('activity log failed:', e.message);
+  }
+}
+
+// Add days to a 'YYYY-MM-DD' date.
+function addDays(dateString, days) {
+  const d = new Date(`${dateString}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// The pay period (if any) a shift falls in, by salon date.
+async function periodForShift(clockIn) {
+  const day = salonDate(clockIn);
+  const { rows } = await pool.query('SELECT * FROM pay_periods');
+  return rows.map(periodOut).find((p) => p.start_date <= day && day <= p.end_date) || null;
+}
 
 // DATE columns arrive as 'YYYY-MM-DD' strings (Supabase) or as UTC-midnight
 // Dates (in-memory demo DB). Normalise both to 'YYYY-MM-DD'.
@@ -70,6 +124,10 @@ app.post(
     if (!user) return res.status(401).json({ error: 'Invalid email or password' });
     const ok = await bcrypt.compare(password, user.password_hash);
     if (!ok) return res.status(401).json({ error: 'Invalid email or password' });
+    if (!user.active) {
+      return res.status(403).json({ error: 'This account has been deactivated. Please contact the salon owner.' });
+    }
+    await pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
     const safe = {
       id: user.id,
       name: user.name,
@@ -92,9 +150,43 @@ app.get(
   requireOwner,
   ah(async (req, res) => {
     const { rows } = await pool.query(
-      'SELECT id, name, email, role, hourly_rate FROM users ORDER BY name'
+      'SELECT id, name, email, role, hourly_rate, active, last_login_at FROM users ORDER BY name'
     );
-    res.json(rows);
+    // Clocked-in-now and last shift, merged in JS (keeps the SQL portable).
+    const { rows: shifts } = await pool.query('SELECT user_id, clock_in, clock_out FROM shifts');
+    const info = new Map();
+    for (const sh of shifts) {
+      const i = info.get(sh.user_id) || { last_shift: null, clocked_in_since: null };
+      if (!i.last_shift || new Date(sh.clock_in) > new Date(i.last_shift)) i.last_shift = sh.clock_in;
+      if (!sh.clock_out) i.clocked_in_since = sh.clock_in;
+      info.set(sh.user_id, i);
+    }
+    res.json(
+      rows.map((u) => ({
+        ...u,
+        last_shift: info.get(u.id)?.last_shift || null,
+        clocked_in_since: info.get(u.id)?.clocked_in_since || null,
+      }))
+    );
+  })
+);
+
+app.get(
+  '/api/staff/:id',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const { rows } = await pool.query(
+      'SELECT id, name, email, role, hourly_rate, active, last_login_at FROM users WHERE id = $1',
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Staff member not found' });
+    const { rows: payroll } = await pool.query(
+      'SELECT pe.*, pp.start_date, pp.end_date, pp.status FROM payroll_entries pe ' +
+        'JOIN pay_periods pp ON pp.id = pe.pay_period_id WHERE pe.user_id = $1 ORDER BY pp.start_date DESC',
+      [req.params.id]
+    );
+    res.json({ staff: rows[0], payroll: payroll.map(periodOut) });
   })
 );
 
@@ -122,9 +214,10 @@ app.post(
           'RETURNING id, name, email, role, hourly_rate',
         [name, String(email).trim().toLowerCase(), hash, role === 'owner' ? 'owner' : 'staff', rate.value]
       );
+      await logActivity(req.user.id, 'Added staff member', `${rows[0].name} (${rows[0].role})`);
       res.status(201).json(rows[0]);
     } catch (e) {
-      if (String(e.code) === '23505') {
+      if (String(e.code) === '23505' || /duplicate|unique/i.test(e.message)) {
         return res.status(409).json({ error: 'Email already exists' });
       }
       throw e;
@@ -137,7 +230,17 @@ app.put(
   authenticate,
   requireOwner,
   ah(async (req, res) => {
-    const { name, hourly_rate, role, password } = req.body || {};
+    const { name, hourly_rate, role, password, active } = req.body || {};
+    if (active !== undefined && typeof active !== 'boolean') {
+      return res.status(400).json({ error: 'active must be true or false' });
+    }
+    if (active === false && String(req.params.id) === String(req.user.id)) {
+      return res.status(400).json({ error: 'You cannot deactivate your own account' });
+    }
+    const before = (
+      await pool.query('SELECT name, role, hourly_rate, active FROM users WHERE id = $1', [req.params.id])
+    ).rows[0];
+    if (!before) return res.status(404).json({ error: 'Staff member not found' });
     if (role && !['owner', 'staff'].includes(role)) {
       return res.status(400).json({ error: "Role must be 'owner' or 'staff'" });
     }
@@ -152,14 +255,27 @@ app.put(
     }
     const { rows } = await pool.query(
       'UPDATE users SET name = COALESCE($1, name), hourly_rate = COALESCE($2, hourly_rate), ' +
-        'role = COALESCE($3, role) WHERE id = $4 RETURNING id, name, email, role, hourly_rate',
-      [name || null, rate.value, role || null, req.params.id]
+        'role = COALESCE($3, role), active = COALESCE($4, active) WHERE id = $5 ' +
+        'RETURNING id, name, email, role, hourly_rate, active, last_login_at',
+      [name || null, rate.value, role || null, active ?? null, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Staff member not found' });
+    const after = rows[0];
+    const changes = [];
+    if (before.name !== after.name) changes.push(`name ${before.name} → ${after.name}`);
+    if (before.role !== after.role) changes.push(`role ${before.role} → ${after.role}`);
+    if (Number(before.hourly_rate) !== Number(after.hourly_rate)) {
+      changes.push(`rate $${Number(before.hourly_rate || 0).toFixed(2)} → $${Number(after.hourly_rate || 0).toFixed(2)}`);
+    }
+    if (before.active !== after.active) {
+      await logActivity(req.user.id, after.active ? 'Reactivated staff member' : 'Deactivated staff member', after.name);
+    }
+    if (changes.length) await logActivity(req.user.id, 'Updated staff member', `${after.name}: ${changes.join(', ')}`);
     // Optional password reset by the owner (used by "Forgot password?").
     if (password) {
       const hash = await bcrypt.hash(password, 10);
       await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, req.params.id]);
+      await logActivity(req.user.id, 'Reset password', after.name);
     }
     res.json(rows[0]);
   })
@@ -208,7 +324,61 @@ app.post(
       'UPDATE shifts SET clock_out = now() WHERE id = $1 RETURNING *',
       [req.params.id]
     );
+    if (shift.user_id !== req.user.id) {
+      await logActivity(req.user.id, 'Clocked out a staff member', `shift #${shift.id}`);
+    }
     res.json(done.rows[0]);
+  })
+);
+
+// Owner fixes a shift (e.g. a forgotten clock-out). Shifts inside an
+// approved or closed pay period are locked.
+app.put(
+  '/api/shifts/:id',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const { clock_in, clock_out } = req.body || {};
+    const { rows } = await pool.query(
+      'SELECT s.*, u.name AS staff_name FROM shifts s JOIN users u ON u.id = s.user_id WHERE s.id = $1',
+      [req.params.id]
+    );
+    const shift = rows[0];
+    if (!shift) return res.status(404).json({ error: 'Shift not found' });
+    const newIn = clock_in ? new Date(clock_in) : new Date(shift.clock_in);
+    const newOut = clock_out === undefined ? (shift.clock_out ? new Date(shift.clock_out) : null)
+      : clock_out ? new Date(clock_out) : null;
+    if (isNaN(newIn) || (newOut && isNaN(newOut))) {
+      return res.status(400).json({ error: 'Times must be valid dates' });
+    }
+    if (newOut && newOut <= newIn) return res.status(400).json({ error: 'Clock-out must be after clock-in' });
+    if (newIn > new Date() || (newOut && newOut > new Date())) {
+      return res.status(400).json({ error: 'Times cannot be in the future' });
+    }
+    if (!newOut && shift.clock_out) {
+      return res.status(400).json({ error: 'A completed shift needs a clock-out time' });
+    }
+    if (newOut && (newOut - newIn) / 3600000 > 24) {
+      return res.status(400).json({ error: 'A shift cannot be longer than 24 hours' });
+    }
+    for (const t of [shift.clock_in, newIn]) {
+      const p = await periodForShift(t);
+      if (p && p.status !== 'open') {
+        return res.status(409).json({ error: `This shift is in an ${p.status} pay period and is locked` });
+      }
+    }
+    const { rows: done } = await pool.query(
+      'UPDATE shifts SET clock_in = $1, clock_out = $2 WHERE id = $3 RETURNING *',
+      [newIn.toISOString(), newOut ? newOut.toISOString() : null, req.params.id]
+    );
+    const fmt = (d) =>
+      d ? new Date(d).toLocaleString('en-CA', { timeZone: salonTz, dateStyle: 'medium', timeStyle: 'short' }) : 'open';
+    await logActivity(
+      req.user.id,
+      'Edited shift',
+      `${shift.staff_name}: ${fmt(shift.clock_in)}–${fmt(shift.clock_out)} → ${fmt(newIn)}–${fmt(newOut)}`
+    );
+    res.json(done[0]);
   })
 );
 
@@ -306,6 +476,7 @@ app.post(
       "INSERT INTO pay_periods (start_date, end_date, status) VALUES ($1, $2, 'open') RETURNING *",
       [start_date, end_date]
     );
+    await logActivity(req.user.id, 'Opened pay period', `${start_date} to ${end_date}`);
     res.status(201).json(periodOut(rows[0]));
   })
 );
@@ -416,6 +587,32 @@ app.post(
       req.user.id,
       period.id,
     ]);
+    const entries = await storedEntries(period.id);
+    const total = entries.reduce((t, e) => t + Number(e.gross_pay), 0);
+    await logActivity(
+      req.user.id,
+      'Approved payroll',
+      `${dateStr(period.start_date)} to ${dateStr(period.end_date)} · ${entries.length} staff · $${total.toFixed(2)}`
+    );
+    res.json({ period: periodOut(rows[0]), entries });
+  })
+);
+
+// Close an approved pay period (final, read-only).
+app.post(
+  '/api/pay-periods/:id/close',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const period = await findPeriod(req.params.id);
+    if (!period) return res.status(404).json({ error: 'Pay period not found' });
+    if (period.status !== 'approved') {
+      return res.status(409).json({ error: 'Only an approved pay period can be closed' });
+    }
+    const { rows } = await pool.query("UPDATE pay_periods SET status = 'closed' WHERE id = $1 RETURNING *", [
+      period.id,
+    ]);
+    await logActivity(req.user.id, 'Closed pay period', `${dateStr(period.start_date)} to ${dateStr(period.end_date)}`);
     res.json({ period: periodOut(rows[0]), entries: await storedEntries(period.id) });
   })
 );
@@ -452,6 +649,7 @@ app.post(
     await pool.query('INSERT INTO loyalty (client_id, points, visit_count) VALUES ($1, 0, 0)', [
       rows[0].id,
     ]);
+    await logActivity(req.user.id, 'Added client', rows[0].name);
     res.status(201).json(rows[0]);
   })
 );
@@ -485,6 +683,7 @@ app.put(
       ]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Client not found' });
+    await logActivity(req.user.id, 'Updated client', rows[0].name);
     res.json(rows[0]);
   })
 );
@@ -521,11 +720,24 @@ app.post(
         notes || null,
       ]
     );
-    // A visit earns the client 10 loyalty points and bumps their visit count.
+    // A visit earns loyalty points (Salon settings) and bumps the visit count.
+    const settings = await getSettings();
     await pool.query(
-      'UPDATE loyalty SET visit_count = visit_count + 1, points = points + 10 WHERE client_id = $1',
-      [req.params.id]
+      'UPDATE loyalty SET visit_count = visit_count + 1, points = points + $1 WHERE client_id = $2',
+      [settings.loyalty_points_per_visit, req.params.id]
     );
+    // Automatic rebooking reminder: replaces any pending one for this client.
+    if (settings.rebook_weeks > 0) {
+      await pool.query("UPDATE reminders SET status = 'done' WHERE client_id = $1 AND status = 'pending'", [
+        req.params.id,
+      ]);
+      await pool.query("INSERT INTO reminders (client_id, due_date, status) VALUES ($1, $2, 'pending')", [
+        req.params.id,
+        addDays(dateStr(rows[0].date), settings.rebook_weeks * 7),
+      ]);
+    }
+    rows[0].date = dateStr(rows[0].date);
+    rows[0].points_earned = settings.loyalty_points_per_visit;
     res.status(201).json(rows[0]);
   })
 );
@@ -559,6 +771,7 @@ app.put(
       [points ?? null, visit_count ?? null, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Loyalty record not found' });
+    await logActivity(req.user.id, 'Adjusted loyalty', `client #${req.params.id}: ${rows[0].points} points`);
     res.json(rows[0]);
   })
 );
@@ -593,6 +806,71 @@ app.put(
   })
 );
 
+// ------------------------------------------------------------------ Salon settings
+app.get(
+  '/api/settings',
+  authenticate,
+  ah(async (req, res) => res.json(await getSettings()))
+);
+
+app.put(
+  '/api/settings',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const cur = await getSettings();
+    const b = req.body || {};
+    const next = {
+      salon_name: b.salon_name !== undefined ? String(b.salon_name).trim() : cur.salon_name,
+      timezone: b.timezone !== undefined ? String(b.timezone).trim() : cur.timezone,
+      loyalty_points_per_visit:
+        b.loyalty_points_per_visit !== undefined ? Number(b.loyalty_points_per_visit) : cur.loyalty_points_per_visit,
+      rebook_weeks: b.rebook_weeks !== undefined ? Number(b.rebook_weeks) : cur.rebook_weeks,
+    };
+    if (!next.salon_name) return res.status(400).json({ error: 'Salon name is required' });
+    if (!validTz(next.timezone)) return res.status(400).json({ error: 'Unknown time zone' });
+    if (!Number.isInteger(next.loyalty_points_per_visit) || next.loyalty_points_per_visit < 0 || next.loyalty_points_per_visit > 1000) {
+      return res.status(400).json({ error: 'Points per visit must be a whole number from 0 to 1000' });
+    }
+    if (!Number.isInteger(next.rebook_weeks) || next.rebook_weeks < 0 || next.rebook_weeks > 52) {
+      return res.status(400).json({ error: 'Rebook reminder must be 0 to 52 weeks' });
+    }
+    const exists = (await pool.query('SELECT id FROM salon_settings WHERE id = 1')).rows.length;
+    const params = [next.salon_name, next.timezone, next.loyalty_points_per_visit, next.rebook_weeks];
+    if (exists) {
+      await pool.query(
+        'UPDATE salon_settings SET salon_name = $1, timezone = $2, loyalty_points_per_visit = $3, rebook_weeks = $4 WHERE id = 1',
+        params
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO salon_settings (id, salon_name, timezone, loyalty_points_per_visit, rebook_weeks) VALUES (1, $1, $2, $3, $4)',
+        params
+      );
+    }
+    const changed = Object.keys(next).filter((k) => String(next[k]) !== String(cur[k]));
+    if (changed.length) {
+      await logActivity(req.user.id, 'Updated salon settings', changed.map((k) => `${k}: ${next[k]}`).join(', '));
+    }
+    res.json(await getSettings());
+  })
+);
+
+// ------------------------------------------------------------------ Activity log (owner)
+app.get(
+  '/api/activity',
+  authenticate,
+  requireOwner,
+  ah(async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 1000);
+    const { rows } = await pool.query(
+      'SELECT a.id, a.action, a.details, a.created_at, a.user_id, u.name AS user_name ' +
+        'FROM activity_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.created_at DESC, a.id DESC'
+    );
+    res.json(rows.slice(0, limit));
+  })
+);
+
 // ------------------------------------------------------------------ Errors & start
 app.use((err, req, res, next) => {
   // Bad ids like /clients/abc, or a reference to a row that does not exist.
@@ -606,6 +884,10 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Server error' });
 });
 
-app.listen(PORT, () => {
-  console.log(`SalonFlow API running on http://localhost:${PORT}`);
-});
+getSettings()
+  .catch(() => {}) // settings table missing on an old database: defaults are used
+  .finally(() =>
+    app.listen(PORT, () => {
+      console.log(`SalonFlow API running on http://localhost:${PORT}`);
+    })
+  );

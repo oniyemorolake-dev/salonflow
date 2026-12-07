@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { toast } from '../toast';
+import Avatar from '../components/Avatar.jsx';
 import { api, fmtDate, fmtDateTime, fmtTime, hoursBetween, localDate, money } from '../api';
 
 const DAYS = 14; // Hours Worked / Estimated Pay cover the last two weeks.
@@ -8,7 +10,6 @@ export default function Dashboard({ user, go }) {
   const [reminders, setReminders] = useState([]);
   const [owner, setOwner] = useState(null); // { staff, period, summary }
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
 
   const isOwner = user.role === 'owner';
@@ -48,15 +49,14 @@ export default function Dashboard({ user, go }) {
 
   async function toggleClock() {
     setError('');
-    setInfo('');
     setBusy(true);
     try {
       if (openShift) {
         await api(`/api/shifts/${openShift.id}/clock-out`, { method: 'POST' });
-        setInfo('Clocked out. Your shift has been saved.');
+        toast('Clocked out. Your shift has been saved.');
       } else {
         await api('/api/shifts/clock-in', { method: 'POST' });
-        setInfo('Clocked in. Your shift has started.');
+        toast('Clocked in. Your shift has started.');
       }
       await load();
     } catch (e) {
@@ -84,7 +84,6 @@ export default function Dashboard({ user, go }) {
     <div>
       <h1>Hi, {user.name.split(' ')[0]}</h1>
       {error && <p className="error">{error}</p>}
-      {info && <p className="success">{info}</p>}
 
       <div className="row">
         <div className="card">
@@ -149,8 +148,8 @@ export default function Dashboard({ user, go }) {
           <h2>Staff &amp; payroll</h2>
           <div className="row">
             <div className="stat">
-              <div className="muted">Staff accounts</div>
-              <div className="big">{owner.staff.length}</div>
+              <div className="muted">Active staff</div>
+              <div className="big">{owner.staff.filter((s) => s.active).length}</div>
             </div>
             <div className="stat">
               <div className="muted">Open pay period</div>
@@ -168,6 +167,21 @@ export default function Dashboard({ user, go }) {
               <div className="muted">Gross pay so far</div>
               <div className="big">{money(totals?.pay)}</div>
             </div>
+          </div>
+          <div className="on-shift">
+            <span className="muted">On shift now:</span>{' '}
+            {owner.staff.filter((s) => s.active && s.clocked_in_since).length === 0 ? (
+              <span className="muted">nobody</span>
+            ) : (
+              owner.staff
+                .filter((s) => s.active && s.clocked_in_since)
+                .map((s) => (
+                  <span key={s.id} className="chip">
+                    <Avatar name={s.name} size={22} status="on" /> {s.name.split(' ')[0]} · since{' '}
+                    {fmtTime(s.clocked_in_since)}
+                  </span>
+                ))
+            )}
           </div>
           <div className="row tight">
             <button onClick={() => go('payroll')}>Manage payroll</button>

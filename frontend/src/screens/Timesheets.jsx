@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, fmtDate, fmtTime, hoursBetween, money } from '../api';
+import { downloadCSV } from '../download';
+import { ShiftTable } from './Admin.jsx';
 
 // Timesheets: staff see their own shifts; the owner sees everyone's and can
 // filter by staff member and date range. Uses GET /api/shifts?user=&from=&to=.
@@ -9,6 +11,7 @@ export default function Timesheets({ user }) {
   const [staff, setStaff] = useState([]);
   const [filters, setFilters] = useState({ user: '', from: '', to: '' });
   const [error, setError] = useState('');
+  const [editingId, setEditingId] = useState(null);
 
   async function load(f = filters) {
     setError('');
@@ -77,6 +80,28 @@ export default function Timesheets({ user }) {
             <button type="submit">Apply</button>{' '}
             <button type="button" className="secondary" onClick={reset}>
               Clear
+            </button>{' '}
+            <button
+              type="button"
+              className="secondary"
+              disabled={shifts.length === 0}
+              onClick={() =>
+                downloadCSV(
+                  `timesheets${filters.from ? `-${filters.from}` : ''}${filters.to ? `-to-${filters.to}` : ''}.csv`,
+                  [
+                    ['Staff', (s) => s.staff_name],
+                    ['Date', (s) => fmtDate(s.clock_in)],
+                    ['Clock in', (s) => fmtTime(s.clock_in)],
+                    ['Clock out', (s) => (s.clock_out ? fmtTime(s.clock_out) : 'Open')],
+                    ['Hours', (s) => (s.clock_out ? hoursBetween(s.clock_in, s.clock_out).toFixed(2) : '')],
+                    ['Est. pay', (s) => (s.clock_out ? (hoursBetween(s.clock_in, s.clock_out) * rateFor(s)).toFixed(2) : '')],
+                    ['Tasks', (s) => (s.tasks || []).map((t) => t.description + (t.client_name ? ` (${t.client_name})` : '')).join('; ')],
+                  ],
+                  shifts
+                )
+              }
+            >
+              ⬇ Download CSV
             </button>
           </div>
         </form>
@@ -100,6 +125,20 @@ export default function Timesheets({ user }) {
       <div className="card">
         {shifts.length === 0 ? (
           <p className="muted">No shifts found.</p>
+        ) : isOwner ? (
+          <>
+            <p className="muted small">Use Edit to fix a forgotten clock-out or a wrong time.</p>
+            <ShiftTable
+              shifts={shifts}
+              showStaff
+              editingId={editingId}
+              onEdit={setEditingId}
+              onSaved={() => {
+                setEditingId(null);
+                load();
+              }}
+            />
+          </>
         ) : (
           <div className="table-wrap">
             <table>

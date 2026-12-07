@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('owner', 'staff')),
-  hourly_rate NUMERIC(10, 2)
+  hourly_rate NUMERIC(10, 2),
+  active BOOLEAN NOT NULL DEFAULT TRUE,     -- deactivated staff cannot log in, history is kept
+  last_login_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS clients (
@@ -75,6 +77,24 @@ CREATE TABLE IF NOT EXISTS reminders (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done'))
 );
 
+-- Added after the original 9-table model (Admin console upgrade):
+-- salon settings (one row) and an activity log of owner/staff changes.
+CREATE TABLE IF NOT EXISTS salon_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  salon_name TEXT NOT NULL DEFAULT 'Intshi Hair',
+  timezone TEXT NOT NULL DEFAULT 'America/Edmonton',
+  loyalty_points_per_visit INTEGER NOT NULL DEFAULT 10,
+  rebook_weeks INTEGER NOT NULL DEFAULT 3            -- 0 = no automatic rebooking reminder
+);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users (id),
+  action TEXT NOT NULL,
+  details TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- @supabase-only  (everything below is skipped by the in-memory demo database)
 -- Business rule: one open shift per staff member. Enforced in the database too,
 -- so two clock-in clicks at the same moment cannot both succeed.
@@ -93,3 +113,9 @@ ALTER TABLE payroll_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE visits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE loyalty ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reminders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE salon_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
+
+-- For a database created from an earlier version of this file:
+ALTER TABLE users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;

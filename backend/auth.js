@@ -1,6 +1,7 @@
 // SalonFlow auth: bcrypt password hashing + JWT sessions, all inside the API.
 // No external auth service (per the approved architecture: JWT over server sessions).
 const jwt = require('jsonwebtoken');
+const pool = require('./db');
 
 if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
   // Never run a deployed API with a guessable signing key.
@@ -21,16 +22,32 @@ function signToken(user) {
   );
 }
 
-// Require a valid Bearer token on protected routes.
-function authenticate(req, res, next) {
+// Require a valid Bearer token on protected routes. The account is re-read
+// from the database on every request, so a deactivated account or a role
+// change takes effect immediately, not when the 12-hour token expires.
+async function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'Missing token' });
+  let payload;
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    next();
+    payload = jwt.verify(token, JWT_SECRET);
   } catch (e) {
     return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, name, email, role, hourly_rate, active FROM users WHERE id = $1',
+      [payload.id]
+    );
+    const user = rows[0];
+    if (!user || !user.active) {
+      return res.status(401).json({ error: 'This account is no longer active' });
+    }
+    req.user = user;
+    next();
+  } catch (e) {
+    next(e);
   }
 }
 

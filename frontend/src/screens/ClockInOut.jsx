@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
+import { toast } from '../toast';
 import { api, fmtDateTime, hoursBetween } from '../api';
 
 export default function ClockInOut({ user }) {
   const [shifts, setShifts] = useState([]);
   const [clients, setClients] = useState([]);
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [taskText, setTaskText] = useState('');
   const [taskClient, setTaskClient] = useState('');
@@ -29,11 +29,10 @@ export default function ClockInOut({ user }) {
 
   async function clockIn() {
     setError('');
-    setInfo('');
     setBusy(true);
     try {
       await api('/api/shifts/clock-in', { method: 'POST' });
-      setInfo('Clocked in — your shift has started.');
+      toast('Clocked in — your shift has started.');
       await load();
     } catch (e) {
       setError(e.message);
@@ -44,11 +43,10 @@ export default function ClockInOut({ user }) {
 
   async function clockOut() {
     setError('');
-    setInfo('');
     setBusy(true);
     try {
       await api(`/api/shifts/${openShift.id}/clock-out`, { method: 'POST' });
-      setInfo('Clocked out — your shift has been saved.');
+      toast('Clocked out — your shift has been saved.');
       await load();
     } catch (e) {
       setError(e.message);
@@ -60,7 +58,6 @@ export default function ClockInOut({ user }) {
   async function addTask(e) {
     e.preventDefault();
     setError('');
-    setInfo('');
     try {
       await api(`/api/shifts/${openShift.id}/tasks`, {
         method: 'POST',
@@ -68,7 +65,7 @@ export default function ClockInOut({ user }) {
       });
       setTaskText('');
       setTaskClient('');
-      setInfo('Task logged for this shift.');
+      toast('Task logged for this shift.');
       await load();
     } catch (err) {
       setError(err.message);
@@ -79,7 +76,6 @@ export default function ClockInOut({ user }) {
     <div>
       <h1>Clock In / Out</h1>
       {error && <p className="error">{error}</p>}
-      {info && <p className="success">{info}</p>}
 
       <div className="card">
         {openShift ? (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, clearSession, getStoredUser } from './api';
+import { Toaster } from './toast.jsx';
 import Login from './screens/Login.jsx';
 import Dashboard from './screens/Dashboard.jsx';
 import ClockInOut from './screens/ClockInOut.jsx';
@@ -22,6 +23,18 @@ const SIDEBAR = [
 export default function App() {
   const [user, setUser] = useState(getStoredUser);
   const [view, setView] = useState('dashboard');
+  const [salonName, setSalonName] = useState('');
+
+  // Salon name (Admin → Salon settings) shown in the top bar.
+  useEffect(() => {
+    if (!user) return;
+    api('/api/settings')
+      .then((s) => setSalonName(s.salon_name))
+      .catch(() => {});
+    const onSettings = (e) => setSalonName(e.detail.salon_name);
+    window.addEventListener('salonflow:settings', onSettings);
+    return () => window.removeEventListener('salonflow:settings', onSettings);
+  }, [user]);
 
   // Any 401 from the API (expired token) signs the user out.
   useEffect(() => {
@@ -44,7 +57,13 @@ export default function App() {
     setView('dashboard');
   }
 
-  if (!user) return <Login onLogin={(u) => setUser(u)} />;
+  if (!user)
+    return (
+      <>
+        <Login onLogin={(u) => setUser(u)} />
+        <Toaster />
+      </>
+    );
 
   const isOwner = user.role === 'owner';
   const tab = (id, label) => (
@@ -56,7 +75,9 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">SalonFlow</div>
+        <div className="brand">
+          SalonFlow{salonName && <span className="brand-salon">{salonName}</span>}
+        </div>
         <nav>
           {tab('dashboard', 'Dashboard')}
           {tab('clock', 'Clock In / Out')}
@@ -84,6 +105,7 @@ export default function App() {
           {view === 'admin' && <Admin user={user} />}
         </main>
       </div>
+      <Toaster />
     </div>
   );
 }

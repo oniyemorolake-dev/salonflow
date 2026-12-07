@@ -515,3 +515,371 @@ code {
 h3 {
   margin-top: 20px;
 }
+
+/* ---------- Admin console upgrade ---------- */
+.brand-salon {
+  font-size: 13px;
+  font-weight: 500;
+  color: #d9c8f5;
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid #5a4380;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 2px solid #e3d9f2;
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+.tabs button {
+  background: none;
+  color: #5b3e8a;
+  border-radius: 8px 8px 0 0;
+  padding: 10px 16px;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+}
+.tabs button:hover:not(:disabled) {
+  background: #f1eaf9;
+}
+.tabs button.active {
+  border-bottom-color: #7b5ea7;
+  font-weight: 700;
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.toolbar input,
+.toolbar select {
+  width: auto;
+  margin: 0;
+}
+.grow {
+  flex: 1;
+  min-width: 180px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Avatars */
+.avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  vertical-align: middle;
+}
+.avatar-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 30%;
+  height: 30%;
+  min-width: 9px;
+  min-height: 9px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+}
+.avatar-dot.on {
+  background: #2e9e4f;
+}
+.avatar-dot.idle {
+  background: #b9b2c9;
+}
+.avatar-dot.off {
+  background: #b3261e;
+}
+.avatar-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+/* Staff table */
+.person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: none;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+  font-size: 14px;
+}
+.person:hover:not(:disabled) {
+  background: none;
+}
+.person:hover strong {
+  color: #5b3e8a;
+  text-decoration: underline;
+}
+tr.inactive td {
+  opacity: 0.6;
+}
+.status {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.status.on {
+  color: #1e6b34;
+}
+.status.on::before {
+  background: #2e9e4f;
+  box-shadow: 0 0 0 3px rgba(46, 158, 79, 0.2);
+}
+.status.idle {
+  color: #6b6580;
+}
+.status.idle::before {
+  background: #b9b2c9;
+}
+.status.off {
+  color: #b3261e;
+}
+.status.off::before {
+  background: #b3261e;
+}
+.badge.role-owner {
+  background: #fde7f0;
+  color: #ad1457;
+}
+.badge.role-staff {
+  background: #e8eaf6;
+  color: #3949ab;
+}
+
+.add-panel {
+  background: #f6f2fb;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.add-panel h3 {
+  margin-top: 0;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+@media (max-width: 600px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+.hint {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: #6b6580;
+  margin-top: 4px;
+}
+.narrow {
+  max-width: 640px;
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 27, 46, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 60px 16px;
+  z-index: 50;
+  overflow-y: auto;
+}
+.modal {
+  width: 100%;
+  max-width: 520px;
+  box-shadow: 0 12px 40px rgba(31, 27, 46, 0.3);
+}
+button.danger-outline {
+  background: #fff;
+  color: #b3261e;
+  border: 1px solid #b3261e;
+}
+button.danger-outline:hover:not(:disabled) {
+  background: #fdecea;
+}
+
+/* Staff detail */
+.back {
+  margin-bottom: 12px;
+  font-size: 15px;
+}
+.profile-head {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.profile-head h2 {
+  margin-bottom: 4px;
+}
+.head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Shift editor */
+tr.editing td {
+  background: #f6f2fb;
+}
+.edit-shift {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.edit-shift label {
+  margin-bottom: 8px;
+}
+.edit-shift-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.edit-shift .error {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+}
+
+/* Activity */
+.activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 2px;
+  border-bottom: 1px solid #eee6f7;
+}
+.activity li:last-child {
+  border-bottom: none;
+}
+
+/* Dashboard on-shift chips */
+.on-shift {
+  margin-bottom: 12px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+}
+.chip {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: #e3f2e6;
+  color: #1e6b34;
+  border-radius: 20px;
+  padding: 3px 10px 3px 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Toasts */
+.toaster {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+  max-width: calc(100vw - 32px);
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #2d1b4e;
+  color: #fff;
+  padding: 12px 14px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(31, 27, 46, 0.3);
+  font-size: 14px;
+  animation: toast-in 0.2s ease-out;
+  max-width: 420px;
+}
+.toast.error {
+  background: #b3261e;
+}
+.toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.toast-close {
+  background: none;
+  padding: 0 0 0 6px;
+  font-size: 18px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.8);
+  margin-left: auto;
+}
+.toast-close:hover:not(:disabled) {
+  background: none;
+  color: #fff;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px) {
+  /* Keep content inside the screen; wide tables scroll within their card. */
+  .layout {
+    align-items: stretch;
+  }
+  main {
+    width: 100%;
+  }
+  .toolbar input.grow {
+    flex-basis: 100%;
+  }
+}
