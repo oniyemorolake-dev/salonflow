@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { api, clearSession, getStoredUser } from './api';
+import Login from './screens/Login.jsx';
+import Dashboard from './screens/Dashboard.jsx';
+import ClockInOut from './screens/ClockInOut.jsx';
+import Timesheets from './screens/Timesheets.jsx';
+import Clients from './screens/Clients.jsx';
+import Payroll from './screens/Payroll.jsx';
+import Profile from './screens/Profile.jsx';
+import Settings from './screens/Settings.jsx';
+import Admin from './screens/Admin.jsx';
+
+// Sidebar menu (per the spec): Timesheets, Clients, Payroll, Profile, Settings.
+const SIDEBAR = [
+  ['timesheets', 'Timesheets'],
+  ['clients', 'Clients'],
+  ['payroll', 'Payroll'],
+  ['profile', 'Profile'],
+  ['settings', 'Settings'],
+];
+
+export default function App() {
+  const [user, setUser] = useState(getStoredUser);
+  const [view, setView] = useState('dashboard');
+
+  // Any 401 from the API (expired token) signs the user out.
+  useEffect(() => {
+    const onLogout = () => {
+      setUser(null);
+      setView('dashboard');
+    };
+    window.addEventListener('salonflow:logout', onLogout);
+    return () => window.removeEventListener('salonflow:logout', onLogout);
+  }, []);
+
+  async function logout() {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Logging out works even if the server is unreachable.
+    }
+    clearSession();
+    setUser(null);
+    setView('dashboard');
+  }
+
+  if (!user) return <Login onLogin={(u) => setUser(u)} />;
+
+  const isOwner = user.role === 'owner';
+  const tab = (id, label) => (
+    <button key={id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">SalonFlow</div>
+        <nav>
+          {tab('dashboard', 'Dashboard')}
+          {tab('clock', 'Clock In / Out')}
+          {isOwner && tab('admin', 'Admin')}
+        </nav>
+        <div className="user-chip">
+          {user.name} · {user.role}
+          <button className="link-btn" onClick={logout}>
+            Log out
+          </button>
+        </div>
+      </header>
+      <div className="layout">
+        <aside className="sidebar">
+          <nav>{SIDEBAR.map(([id, label]) => tab(id, label))}</nav>
+        </aside>
+        <main>
+          {view === 'dashboard' && <Dashboard user={user} go={setView} />}
+          {view === 'clock' && <ClockInOut user={user} />}
+          {view === 'timesheets' && <Timesheets user={user} />}
+          {view === 'clients' && <Clients user={user} />}
+          {view === 'payroll' && <Payroll user={user} />}
+          {view === 'profile' && <Profile user={user} />}
+          {view === 'settings' && <Settings user={user} onLogout={logout} />}
+          {view === 'admin' && <Admin user={user} />}
+        </main>
+      </div>
+    </div>
+  );
+}
